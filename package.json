@@ -16,7 +16,9 @@
     "preview": "npm --prefix frontend run preview",
     "zip:frontend": "tar.exe -a -c -f frontend_submission.zip -C frontend --exclude node_modules --exclude dist --exclude .env .",
     "zip:backend": "tar.exe -a -c -f backend_submission.zip -C backend --exclude node_modules --exclude __pycache__ --exclude .env .",
-    "zip:all": "npm run zip:frontend && npm run zip:backend"
+    "zip:all": "npm run zip:frontend && npm run zip:backend",
+    "db:backup": "\"C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin\\mysqldump.exe\" -u root -pmilton123 asset_management_db --result-file=database_backup.sql",
+    "zip:project-with-db": "npm run db:backup && tar.exe -a -c -f Whole_Project_with_DB_backup.zip --exclude node_modules --exclude dist --exclude __pycache__ --exclude .git --exclude .env --exclude *submission.zip frontend backend database_backup.sql README.md package.json"
   },
   "dependencies": {
     "concurrently": "^10.0.5"

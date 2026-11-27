@@ -1,11 +1,16 @@
 import { Router } from 'express';
 import { getPool } from '../db.js';
+import { resolveRequestUser } from '../middleware/auth.js';
 
 const router = Router();
 
 // GET all vendors
 router.get('/', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role === 'dealer') {
+      return res.status(403).json({ error: 'Forbidden: Dealers cannot browse other dealers.' });
+    }
     const pool = getPool();
     const [rows] = await pool.query('SELECT * FROM vendors ORDER BY name ASC');
     res.json(rows);

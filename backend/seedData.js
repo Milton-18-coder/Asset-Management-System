@@ -1,4 +1,15 @@
 import { getPool } from './db.js';
+import {
+  initialPurchaseRequests,
+  initialDealerQuotations,
+  initialPurchaseOrders,
+  initialPurchaseOrderItems,
+  initialServiceRequests,
+  initialDealerAssignments,
+  initialApprovalHistory,
+  initialRequestStatusHistory,
+  initialDealerCommunications,
+} from './initialFurnitureData.js';
 
 export async function seedInitialDataIfEmpty(
   initialAssets,
@@ -103,8 +114,8 @@ export async function seedInitialDataIfEmpty(
         console.log(`[Seed] Syncing ${initialUsers.length} users into MySQL...`);
         for (const u of initialUsers) {
           await pool.query(
-            `INSERT INTO users (id, username, password, name, role, department, email, phone)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO users (id, username, password, name, role, department, email, phone, vendor_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                username=VALUES(username),
                password=VALUES(password),
@@ -112,8 +123,9 @@ export async function seedInitialDataIfEmpty(
                role=VALUES(role),
                department=VALUES(department),
                email=VALUES(email),
-               phone=VALUES(phone)`,
-            [u.id, u.username, u.password, u.name, u.role, u.department || null, u.email || '', u.phone || null]
+               phone=VALUES(phone),
+               vendor_id=VALUES(vendor_id)`,
+            [u.id, u.username, u.password, u.name, u.role, u.department || null, u.email || '', u.phone || null, u.vendor_id || null]
           );
         }
         console.log('[Seed] Users synced.');
@@ -468,6 +480,168 @@ export async function seedInitialDataIfEmpty(
       }
     } catch (e) {
       console.warn('[Seed] Purchase history sync error:', e.message);
+    }
+
+    // 15. Furniture Admin Procurement & Servicing Module (only seed if empty)
+    try {
+      const [prCount] = await pool.query('SELECT COUNT(*) AS cnt FROM purchase_requests');
+      if (prCount[0].cnt === 0) {
+        console.log('[Seed] Seeding Furniture Admin procurement & servicing tables...');
+        for (const pr of initialPurchaseRequests) {
+          await pool.query(
+            `INSERT IGNORE INTO purchase_requests (
+              id, department, requested_by_id, requested_by_name, furniture_name, furniture_category,
+              sub_category, quantity, specifications, reason, preferred_delivery_date, priority,
+              supporting_documents, status, internal_remarks, recommended_quotation_id,
+              assigned_furniture_admin_id, approved_by_id, approved_by_name, approval_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              pr.id, pr.department, pr.requested_by_id || null, pr.requested_by_name,
+              pr.furniture_name, pr.furniture_category, pr.sub_category || null, pr.quantity,
+              pr.specifications || '', pr.reason, pr.preferred_delivery_date || null, pr.priority || 'Medium',
+              pr.supporting_documents || '[]', pr.status, pr.internal_remarks || null,
+              pr.recommended_quotation_id || null, pr.assigned_furniture_admin_id || null,
+              pr.approved_by_id || null, pr.approved_by_name || null, pr.approval_date || null
+            ]
+          );
+        }
+
+        for (const q of initialDealerQuotations) {
+          await pool.query(
+            `INSERT IGNORE INTO dealer_quotations (
+              id, purchase_request_id, quotation_type, dealer_id, furniture_name, quantity,
+              unit_price, total_price, gst_percent, gst_amount, transportation_charges, installation_charges,
+              grand_total, warranty_period, estimated_delivery_date, delivery_duration_days,
+              quotation_document, additional_remarks, status, recommended_by, recommended_at, submitted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              q.id, q.purchase_request_id, q.quotation_type || 'purchase', q.dealer_id,
+              q.furniture_name, q.quantity, q.unit_price, q.total_price, q.gst_percent, q.gst_amount,
+              q.transportation_charges, q.installation_charges, q.grand_total, q.warranty_period || '',
+              q.estimated_delivery_date || null, q.delivery_duration_days || null,
+              q.quotation_document || '', q.additional_remarks || '', q.status,
+              q.recommended_by || null, q.recommended_at || null, q.submitted_at || null
+            ]
+          );
+        }
+
+        for (const po of initialPurchaseOrders) {
+          await pool.query(
+            `INSERT IGNORE INTO purchase_orders (
+              id, po_number, purchase_request_id, quotation_id, dealer_id, dealer_name, department,
+              subtotal, gst_amount, transportation_charges, installation_charges, total_amount,
+              order_date, expected_delivery_date, payment_status, delivery_status, status,
+              delivery_notes, created_by_id, created_by_name, approved_by_id, approved_by_name, inventory_synced
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              po.id, po.po_number, po.purchase_request_id, po.quotation_id || null, po.dealer_id,
+              po.dealer_name, po.department, po.subtotal, po.gst_amount, po.transportation_charges,
+              po.installation_charges, po.total_amount, po.order_date, po.expected_delivery_date || null,
+              po.payment_status, po.delivery_status, po.status, po.delivery_notes || '',
+              po.created_by_id || null, po.created_by_name || '', po.approved_by_id || null,
+              po.approved_by_name || '', po.inventory_synced ? 1 : 0
+            ]
+          );
+        }
+
+        for (const poi of initialPurchaseOrderItems) {
+          await pool.query(
+            `INSERT IGNORE INTO purchase_order_items (
+              id, purchase_order_id, furniture_name, category, sub_category, specifications,
+              quantity, delivered_quantity, unit_price, gst_percent, gst_amount, total_price,
+              warranty_period, target_building, target_room
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              poi.id, poi.purchase_order_id, poi.furniture_name, poi.category, poi.sub_category,
+              poi.specifications, poi.quantity, poi.delivered_quantity, poi.unit_price,
+              poi.gst_percent, poi.gst_amount, poi.total_price, poi.warranty_period,
+              poi.target_building, poi.target_room
+            ]
+          );
+        }
+
+        for (const sr of initialServiceRequests) {
+          await pool.query(
+            `INSERT IGNORE INTO service_requests (
+              id, department, requested_by_id, requested_by_name, furniture_asset_id, furniture_name,
+              furniture_location, issue_description, issue_images, priority, request_date, status,
+              assigned_dealer_id, assigned_dealer_name, estimated_cost, actual_cost, technician_name,
+              technician_phone, progress_notes, approved_by_id, approved_by_name, approval_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              sr.id, sr.department, sr.requested_by_id || null, sr.requested_by_name,
+              sr.furniture_asset_id, sr.furniture_name, sr.furniture_location, sr.issue_description,
+              sr.issue_images || '[]', sr.priority, sr.request_date, sr.status,
+              sr.assigned_dealer_id || null, sr.assigned_dealer_name || null, sr.estimated_cost || 0,
+              sr.actual_cost || 0, sr.technician_name || null, sr.technician_phone || null,
+              sr.progress_notes || null, sr.approved_by_id || null, sr.approved_by_name || null,
+              sr.approval_date || null
+            ]
+          );
+        }
+
+        for (const da of initialDealerAssignments) {
+          await pool.query(
+            `INSERT IGNORE INTO dealer_assignments (
+              id, assignment_type, reference_id, dealer_id, dealer_name, assigned_by_id,
+              assigned_by_name, status, due_date, communication_notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              da.id, da.assignment_type, da.reference_id, da.dealer_id, da.dealer_name,
+              da.assigned_by_id || null, da.assigned_by_name || '', da.status, da.due_date || null,
+              da.communication_notes || ''
+            ]
+          );
+        }
+
+        for (const ah of initialApprovalHistory) {
+          await pool.query(
+            `INSERT IGNORE INTO approval_history (
+              id, entity_type, entity_id, related_request_id, submitted_by_id, submitted_by_name,
+              estimated_amount, recommended_dealer_id, recommended_dealer_name, action,
+              approved_by_id, approved_by_name, approval_date, approval_remarks
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              ah.id, ah.entity_type, ah.entity_id, ah.related_request_id || null,
+              ah.submitted_by_id || null, ah.submitted_by_name || '', ah.estimated_amount || 0,
+              ah.recommended_dealer_id || null, ah.recommended_dealer_name || '', ah.action,
+              ah.approved_by_id || null, ah.approved_by_name || null, ah.approval_date || null,
+              ah.approval_remarks || ''
+            ]
+          );
+        }
+
+        for (const rsh of initialRequestStatusHistory) {
+          await pool.query(
+            `INSERT IGNORE INTO request_status_history (
+              id, request_type, request_id, previous_status, new_status,
+              changed_by_id, changed_by_name, changed_by_role, remarks
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              rsh.id, rsh.request_type, rsh.request_id, rsh.previous_status || null,
+              rsh.new_status, rsh.changed_by_id || null, rsh.changed_by_name || '',
+              rsh.changed_by_role || '', rsh.remarks || ''
+            ]
+          );
+        }
+
+        for (const dc of initialDealerCommunications) {
+          await pool.query(
+            `INSERT IGNORE INTO dealer_communications (
+              id, dealer_id, reference_type, reference_id, channel, subject, message,
+              logged_by_id, logged_by_name
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              dc.id, dc.dealer_id, dc.reference_type || 'general', dc.reference_id || null,
+              dc.channel || 'Portal', dc.subject, dc.message, dc.logged_by_id || null,
+              dc.logged_by_name || ''
+            ]
+          );
+        }
+        console.log('[Seed] Furniture Admin procurement & servicing data seeded.');
+      }
+    } catch (e) {
+      console.warn('[Seed] Furniture Admin data sync error:', e.message);
     }
   } catch (err) {
     console.error('Seeding error:', err.message);

@@ -68,24 +68,34 @@ router.get('/', async (req, res) => {
     if (userId || role || department) {
       const rawRole = (role || '').toLowerCase().replace(/[\s_-]/g, '');
       const isSuperAdmin = rawRole === 'superadmin' || rawRole === 'superadministrator';
+      const isFurnitureAdmin = rawRole === 'furnitureadmin';
+      const isDealer = rawRole === 'dealer';
       const isDeptAdmin = rawRole === 'deptadmin' || rawRole === 'departmentadmin';
 
       if (isSuperAdmin) {
         sql += ` WHERE recipient_user_id = ? 
                     OR recipient_role = 'superadmin' 
                     OR department = 'All' 
-                    OR (recipient_user_id IS NULL AND (department IS NULL OR department = 'Admin Block' OR department = 'All'))`;
+                    OR (recipient_user_id IS NULL AND recipient_role IS NULL AND (department IS NULL OR department = 'Admin Block' OR department = 'All'))`;
+        params.push(userId || '');
+      } else if (isFurnitureAdmin) {
+        sql += ` WHERE recipient_user_id = ? 
+                    OR recipient_role = 'furniture_admin' 
+                    OR (recipient_user_id IS NULL AND recipient_role IS NULL AND department = 'All')`;
+        params.push(userId || '');
+      } else if (isDealer) {
+        sql += ` WHERE recipient_user_id = ?`;
         params.push(userId || '');
       } else if (isDeptAdmin) {
         const userDept = department || '';
         sql += ` WHERE recipient_user_id = ? 
                     OR (recipient_role = 'deptadmin' AND (department = ? OR department = 'All'))
-                    OR (recipient_user_id IS NULL AND (department = ? OR department = 'All' OR department IS NULL))`;
+                    OR (recipient_user_id IS NULL AND recipient_role IS NULL AND (department = ? OR department = 'All' OR department IS NULL))`;
         params.push(userId || '', userDept, userDept);
       } else {
         const userDept = department || '';
         sql += ` WHERE recipient_user_id = ? 
-                    OR (recipient_user_id IS NULL AND (department = ? OR department = 'All' OR department IS NULL))`;
+                    OR (recipient_user_id IS NULL AND recipient_role IS NULL AND (department = ? OR department = 'All' OR department IS NULL))`;
         params.push(userId || '', userDept);
       }
     }

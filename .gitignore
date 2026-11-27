@@ -45,3 +45,8 @@ venv/
 frontend/.env
 backend/.env
 
+
+# Database dumps
+database_backup.sql
+backend/database_backup.sql
+

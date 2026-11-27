@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getPool } from '../db.js';
 import { normalizePhoneNumber } from '../services/whatsappService.js';
+import { resolveRequestUser, normalizeRole as normalizeAuthRole } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -18,9 +19,10 @@ const ALLOWED_DEPARTMENTS = [
 
 function normalizeRole(role) {
   if (!role) return null;
-  const clean = String(role).toLowerCase().replace(/[\s_-]/g, '');
-  if (clean === 'superadmin' || clean === 'superadministrator') return 'superadmin';
-  if (clean === 'deptadmin' || clean === 'departmentadmin') return 'deptadmin';
+  const clean = normalizeAuthRole(role);
+  if (['superadmin', 'deptadmin', 'furniture_admin', 'auditor', 'dealer', 'faculty'].includes(clean)) {
+    return clean;
+  }
   return null;
 }
 
@@ -44,9 +46,13 @@ function normalizeDepartment(dept) {
 // GET all users (never expose password)
 router.get('/', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role === 'dealer') {
+      return res.status(403).json({ error: 'Forbidden: Dealers cannot access user directory.' });
+    }
     const pool = getPool();
     const [rows] = await pool.query(
-      'SELECT id, username, name, role, department, email, phone, created_at FROM users ORDER BY id ASC'
+      'SELECT id, username, name, role, department, email, phone, vendor_id, created_at FROM users ORDER BY id ASC'
     );
     res.json(rows);
   } catch (error) {
@@ -57,9 +63,13 @@ router.get('/', async (req, res) => {
 // GET single user by ID (never expose password)
 router.get('/:id', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role === 'dealer' && authUser.id !== req.params.id) {
+      return res.status(403).json({ error: 'Forbidden: Dealers can only view their own profile.' });
+    }
     const pool = getPool();
     const [rows] = await pool.query(
-      'SELECT id, username, name, role, department, email, phone, created_at FROM users WHERE id = ?',
+      'SELECT id, username, name, role, department, email, phone, vendor_id, created_at FROM users WHERE id = ?',
       [req.params.id]
     );
     if (rows.length === 0) {
@@ -74,6 +84,11 @@ router.get('/:id', async (req, res) => {
 // POST add new user
 router.post('/', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Forbidden: Only Super Admin can create users.' });
+    }
+
     const pool = getPool();
     const u = req.body;
 
@@ -84,20 +99,22 @@ router.post('/', async (req, res) => {
     // Role validation
     const normalizedRole = normalizeRole(u.role);
     if (!normalizedRole) {
-      return res.status(400).json({ error: "Role must be 'superadmin' or 'deptadmin'" });
+      return res.status(400).json({ error: "Role must be one of 'superadmin', 'furniture_admin', 'deptadmin', 'auditor', 'dealer', or 'faculty'" });
     }
 
     // Department validation
     let dept = null;
-    if (normalizedRole === 'deptadmin') {
+    if (normalizedRole === 'deptadmin' || normalizedRole === 'faculty') {
       dept = normalizeDepartment(u.department);
       if (!dept) {
         return res.status(400).json({
-          error: `A valid department is required for deptadmin. Allowed departments: ${ALLOWED_DEPARTMENTS.join(', ')}`
+          error: `A valid department is required for ${normalizedRole}. Allowed departments: ${ALLOWED_DEPARTMENTS.join(', ')}`
         });
       }
-    } else if (normalizedRole === 'superadmin') {
-      dept = u.department ? normalizeDepartment(u.department) : null;
+    } else if (normalizedRole === 'dealer') {
+      dept = 'External Dealer';
+    } else {
+      dept = u.department ? normalizeDepartment(u.department) : 'Admin Block';
     }
 
     // Phone normalization (WhatsApp-ready digits e.g. 919876543210, no +)
@@ -106,10 +123,10 @@ router.post('/', async (req, res) => {
     const userId = u.id || `USR-${Date.now().toString().slice(-4)}`;
 
     await pool.query(
-      `INSERT INTO users (id, username, password, name, role, department, email, phone)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO users (id, username, password, name, role, department, email, phone, vendor_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE 
-         name=VALUES(name), role=VALUES(role), department=VALUES(department), email=VALUES(email), phone=VALUES(phone)`,
+         name=VALUES(name), role=VALUES(role), department=VALUES(department), email=VALUES(email), phone=VALUES(phone), vendor_id=VALUES(vendor_id)`,
       [
         userId,
         u.username,
@@ -118,12 +135,13 @@ router.post('/', async (req, res) => {
         normalizedRole,
         dept,
         u.email || '',
-        normalizedPhone || null
+        normalizedPhone || null,
+        normalizedRole === 'dealer' ? (u.vendor_id || null) : null
       ]
     );
 
     const [rows] = await pool.query(
-      'SELECT id, username, name, role, department, email, phone, created_at FROM users WHERE id = ? OR username = ?',
+      'SELECT id, username, name, role, department, email, phone, vendor_id, created_at FROM users WHERE id = ? OR username = ?',
       [userId, u.username]
     );
 
@@ -136,13 +154,18 @@ router.post('/', async (req, res) => {
 // PUT update user
 router.put('/:id', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role !== 'superadmin' && authUser.id !== req.params.id) {
+      return res.status(403).json({ error: 'Forbidden: Only Super Admin can modify other users.' });
+    }
+
     const pool = getPool();
     const id = req.params.id;
     const u = req.body;
 
     // Fetch existing user to verify existence and fallback values
     const [existingRows] = await pool.query(
-      'SELECT id, username, name, role, department, email, phone FROM users WHERE id = ?',
+      'SELECT id, username, name, role, department, email, phone, vendor_id FROM users WHERE id = ?',
       [id]
     );
 
@@ -151,25 +174,31 @@ router.put('/:id', async (req, res) => {
     }
     const existing = existingRows[0];
 
-    // Role handling
+    // Role handling (only superadmin can change role)
     let normalizedRole = existing.role;
     if (u.role) {
-      normalizedRole = normalizeRole(u.role);
-      if (!normalizedRole) {
-        return res.status(400).json({ error: "Role must be 'superadmin' or 'deptadmin'" });
+      const requestedRole = normalizeRole(u.role);
+      if (!requestedRole) {
+        return res.status(400).json({ error: "Invalid role specified." });
       }
+      if (authUser && authUser.role !== 'superadmin' && requestedRole !== existing.role) {
+        return res.status(403).json({ error: 'Forbidden: You cannot escalate your own role.' });
+      }
+      normalizedRole = requestedRole;
     }
 
     // Department handling
     let dept = existing.department;
-    if (normalizedRole === 'superadmin') {
+    if (normalizedRole === 'superadmin' || normalizedRole === 'furniture_admin' || normalizedRole === 'auditor') {
       dept = u.department !== undefined ? (u.department ? normalizeDepartment(u.department) : null) : existing.department;
-    } else if (normalizedRole === 'deptadmin') {
+    } else if (normalizedRole === 'dealer') {
+      dept = 'External Dealer';
+    } else if (normalizedRole === 'deptadmin' || normalizedRole === 'faculty') {
       if (u.department !== undefined) {
         dept = normalizeDepartment(u.department);
         if (!dept) {
           return res.status(400).json({
-            error: `A valid department is required for deptadmin. Allowed departments: ${ALLOWED_DEPARTMENTS.join(', ')}`
+            error: `A valid department is required for ${normalizedRole}. Allowed departments: ${ALLOWED_DEPARTMENTS.join(', ')}`
           });
         }
       }
@@ -183,14 +212,15 @@ router.put('/:id', async (req, res) => {
 
     const updatedName = u.name !== undefined ? u.name : existing.name;
     const updatedEmail = u.email !== undefined ? u.email : existing.email;
+    const updatedVendorId = u.vendor_id !== undefined ? u.vendor_id : existing.vendor_id;
 
     await pool.query(
-      `UPDATE users SET name=?, role=?, department=?, email=?, phone=? WHERE id=?`,
-      [updatedName, normalizedRole, dept, updatedEmail, normalizedPhone, id]
+      `UPDATE users SET name=?, role=?, department=?, email=?, phone=?, vendor_id=? WHERE id=?`,
+      [updatedName, normalizedRole, dept, updatedEmail, normalizedPhone, normalizedRole === 'dealer' ? updatedVendorId : null, id]
     );
 
     const [rows] = await pool.query(
-      'SELECT id, username, name, role, department, email, phone, created_at FROM users WHERE id = ?',
+      'SELECT id, username, name, role, department, email, phone, vendor_id, created_at FROM users WHERE id = ?',
       [id]
     );
 
@@ -203,6 +233,10 @@ router.put('/:id', async (req, res) => {
 // DELETE user
 router.delete('/:id', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Forbidden: Only Super Admin can delete users.' });
+    }
     const pool = getPool();
     await pool.query('DELETE FROM users WHERE id = ?', [req.params.id]);
     res.json({ message: 'User deleted successfully', id: req.params.id });

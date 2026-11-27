@@ -1,12 +1,17 @@
 import { Router } from 'express';
 import { getPool } from '../db.js';
 import { notifyAssetStatusChange } from '../services/assetNotificationService.js';
+import { resolveRequestUser } from '../middleware/auth.js';
 
 const router = Router();
 
 // GET all assets
 router.get('/', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role === 'dealer') {
+      return res.status(403).json({ error: 'Forbidden: Dealers cannot access college-wide asset inventory.' });
+    }
     const pool = getPool();
     const [rows] = await pool.query('SELECT * FROM assets ORDER BY id ASC');
     res.json(rows);
@@ -18,6 +23,10 @@ router.get('/', async (req, res) => {
 // GET single asset by ID
 router.get('/:id', async (req, res) => {
   try {
+    const authUser = await resolveRequestUser(req);
+    if (authUser && authUser.role === 'dealer') {
+      return res.status(403).json({ error: 'Forbidden: Dealers cannot access college-wide asset inventory.' });
+    }
     const pool = getPool();
     const [rows] = await pool.query('SELECT * FROM assets WHERE id = ?', [req.params.id]);
     if (rows.length === 0) {

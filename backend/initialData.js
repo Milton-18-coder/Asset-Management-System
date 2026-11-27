@@ -133,6 +133,49 @@ export const initialUsers = [
     department: 'Science & Humanities',
     email: 'lalitha.devi@nec.edu.in',
     phone: '+91 98412 56789'
+  },
+  {
+    id: 'USR-014',
+    username: 'furniture_admin',
+    password: 'password123',
+    name: 'Mr. Karthik Subramanian',
+    role: 'furniture_admin',
+    department: 'Admin Block',
+    email: 'furniture.admin@nec.edu.in',
+    phone: '+91 98415 67890'
+  },
+  {
+    id: 'USR-015',
+    username: 'dealer_ergo',
+    password: 'password123',
+    name: 'Sunita Rao (ErgoDesign)',
+    role: 'dealer',
+    department: 'External Dealer',
+    email: 'support@ergodesign.in',
+    phone: '+91 98111 22334',
+    vendor_id: 'VND-002'
+  },
+  {
+    id: 'USR-016',
+    username: 'dealer_godrej',
+    password: 'password123',
+    name: 'Manoj Pillai (Godrej Interio)',
+    role: 'dealer',
+    department: 'External Dealer',
+    email: 'commercial@godrejinterio.com',
+    phone: '+91 98222 33445',
+    vendor_id: 'VND-004'
+  },
+  {
+    id: 'USR-017',
+    username: 'dealer_apex',
+    password: 'password123',
+    name: 'Arun Varma (Apex AV)',
+    role: 'dealer',
+    department: 'External Dealer',
+    email: 'sales@apexav.com',
+    phone: '+91 98765 43210',
+    vendor_id: 'VND-001'
   }
 ];
 
