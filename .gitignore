@@ -50,3 +50,6 @@ backend/.env
 database_backup.sql
 backend/database_backup.sql
 
+# Local summary reports
+summary-reports/
+
